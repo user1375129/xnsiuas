@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.bigdo.mapper.CollDataMapper">
+
+    <!-- 修改插入语句，添加新字段 -->
+    <insert id="insertCollData" useGeneratedKeys="true" keyProperty="id">
+        insert into datacoll (temp, hum, light, rd, ip, time, status, data_type, is_compressed)
+        values (#{temp}, #{hum}, #{light}, #{rd}, #{ip}, #{time}, #{status}, #{dataType}, 0)
+    </insert>
+
+    <!-- 查询所有 -->
+    <select id="selectAllCollData" resultType="com.bigdo.domain.CollData">
+        select * from datacoll order by id desc
+    </select>
+
+    <!-- 更新数据 -->
+    <update id="updateCollDateById">
+        update datacoll
+        set temp = #{temp}, hum = #{hum}, light = #{light}, rd = #{rd}
+        where id = #{id}
+    </update>
+
+    <!-- 删除数据 -->
+    <delete id="deleteById">
+        delete from datacoll where id = #{id}
+    </delete>
+
+    <!-- ========== 新增SQL ========== -->
+
+    <!-- 查询未压缩的滤波数据 -->
+    <select id="selectUncompressedFilteredData" resultType="com.bigdo.domain.CollData">
+        select * from datacoll
+        where data_type = 'filtered'
+        and (is_compressed = 0 or is_compressed is null)
+        order by time asc
+    </select>
+
+
+
+
+</mapper>

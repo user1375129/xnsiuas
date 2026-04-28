@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bigdo.mapper.DataCollMapper">
+
+    <insert id="insertDataColl" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO datacoll (ip, temp, hum, light, rd, time, data_type, original_id, status)
+        VALUES (#{ip}, #{temp}, #{hum}, #{light}, #{rd}, #{time}, #{dataType}, #{originalId}, #{status})
+    </insert>
+
+    <insert id="batchInsertDataColl" parameterType="list">
+        INSERT INTO datacoll (ip, temp, hum, light, rd, time, data_type, original_id, status)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.ip}, #{item.temp}, #{item.hum}, #{item.light}, #{item.rd},
+            #{item.time}, #{item.dataType}, #{item.originalId}, #{item.status})
+        </foreach>
+    </insert>
+
+    <select id="selectByTimeRange" resultType="com.bigdo.domain.CollData">
+        SELECT * FROM datacoll WHERE ip = #{arg0}
+        AND time BETWEEN #{arg1} AND #{arg2}
+        ORDER BY time ASC
+    </select>
+
+    <select id="selectPaginated" resultType="com.bigdo.domain.CollData">
+        SELECT * FROM datacoll
+        <if test="arg0 != null">
+            WHERE ip = #{arg0}
+        </if>
+        ORDER BY time DESC LIMIT #{arg1}, #{arg2}
+    </select>
+
+    <select id="countByDevice" resultType="int">
+        SELECT COUNT(*) FROM datacoll WHERE ip = #{arg0}
+    </select>
+
+    <select id="countByTimeRange" resultType="int">
+        SELECT COUNT(*) FROM datacoll WHERE ip = #{arg0}
+        AND time BETWEEN #{arg1} AND #{arg2}
+    </select>
+
+</mapper>

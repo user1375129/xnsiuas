@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bigdo.mapper.AllDataMapper">
+
+    <insert id="insertAllData" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO alldata (ip, temp, hum, light, rd, time, data_type, is_compressed, original_id, status)
+        VALUES (#{ip}, #{temp}, #{hum}, #{light}, #{rd}, #{time}, #{dataType}, #{isCompressed}, #{originalId}, #{status})
+    </insert>
+
+    <insert id="batchInsertAllData" parameterType="list">
+        INSERT INTO alldata (ip, temp, hum, light, rd, time, data_type, is_compressed, original_id, status)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.ip}, #{item.temp}, #{item.hum}, #{item.light}, #{item.rd},
+            #{item.time}, #{item.dataType}, #{item.isCompressed}, #{item.originalId}, #{item.status})
+        </foreach>
+    </insert>
+
+    <!-- 使用 arg0 和 arg1 作为参数名 -->
+    <select id="selectUncompressedDataPaginated" resultType="com.bigdo.domain.CollData">
+        SELECT * FROM alldata WHERE is_compressed = 0 AND data_type = 'filtered'
+        ORDER BY time ASC LIMIT #{arg0}, #{arg1}
+    </select>
+
+    <select id="countUncompressedData" resultType="int">
+        SELECT COUNT(*) FROM alldata WHERE is_compressed = 0 AND data_type = 'filtered'
+    </select>
+
+    <!-- 使用 arg0 作为集合参数名 -->
+    <update id="markAsCompressed">
+        UPDATE alldata SET is_compressed = 1
+        WHERE id IN
+        <foreach collection="arg0" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+
+    <!-- 使用 arg0 和 arg1 -->
+    <select id="selectRecentData" resultType="com.bigdo.domain.CollData">
+        SELECT * FROM alldata WHERE ip = #{arg0} AND data_type = 'filtered'
+        ORDER BY time DESC LIMIT #{arg1}
+    </select>
+
+    <!-- 使用 arg0, arg1, arg2 -->
+    <select id="selectByTimeRange" resultType="com.bigdo.domain.CollData">
+        SELECT * FROM alldata WHERE ip = #{arg0}
+        AND time BETWEEN #{arg1} AND #{arg2}
+        ORDER BY time ASC
+    </select>
+
+    <!-- 使用 arg0 -->
+    <delete id="deleteExpiredData">
+        DELETE FROM alldata WHERE time &lt; #{arg0} AND data_type = 'filtered'
+    </delete>
+
+    <select id="selectAll" resultType="com.bigdo.domain.CollData">
+        SELECT * FROM alldata ORDER BY time DESC
+    </select>
+
+    <update id="updateById">
+        UPDATE alldata
+        SET temp = #{temp},
+        hum = #{hum},
+        light = #{light},
+        rd = #{rd},
+        status = #{status}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM alldata WHERE id = #{arg0}
+    </delete>
+
+</mapper>

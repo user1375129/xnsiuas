@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>数据列表展示 - 实时LSTM预测值</title>
+    <script src="https://cdn.jsdelivr.net/npm/vue@2.7.14/dist/vue.js"></script>
+    <script src="https://unpkg.com/element-ui@2.15.14/lib/index.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/element-ui@2.15.14/lib/theme-chalk/index.css">
+    <script src="https://cdn.jsdelivr.net/npm/axios@1.6.7/dist/axios.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #f0f7fc;
+            font-family: 'Segoe UI', 'PingFang SC', Roboto, sans-serif;
+            padding: 20px;
+        }
+        .header {
+            background: linear-gradient(135deg, #1e2f3a 0%, #2c4e6e 100%);
+            border-radius: 32px;
+            padding: 20px 28px;
+            margin-bottom: 24px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            color: white;
+        }
+        .title-main {
+            font-size: 2rem;
+            font-weight: 700;
+            text-align: center;
+            background: linear-gradient(120deg, #FFE6BC, #C8E7FF);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+        .sub-info {
+            text-align: center;
+            margin-top: 12px;
+            opacity: 0.85;
+        }
+        .nav-link {
+            display: inline-block;
+            background: #ffb347;
+            color: #1e2f3a;
+            padding: 8px 24px;
+            border-radius: 40px;
+            text-decoration: none;
+            font-weight: bold;
+            margin-top: 15px;
+            transition: 0.2s;
+        }
+        .nav-link:hover {
+            background: #ff9f1c;
+            transform: translateY(-2px);
+        }
+        .table-container {
+            background: white;
+            border-radius: 28px;
+            padding: 20px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.05);
+        }
+        .filter-bar {
+            display: flex;
+            justify-content: flex-end;
+            margin-bottom: 18px;
+        }
+        .prediction-value {
+            color: #9b59b6;
+            font-weight: 500;
+            font-size: 0.85em;
+            background: #f4eaff;
+            padding: 2px 6px;
+            border-radius: 20px;
+            margin-left: 6px;
+            display: inline-block;
+        }
+        .actual-value {
+            font-weight: 600;
+            color: #2c3e50;
+        }
+        .confidence-badge {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 2px 8px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: bold;
+        }
+        .footer-tip {
+            text-align: center;
+            margin-top: 25px;
+            font-size: 12px;
+            color: #6c8eae;
+        }
+        .lstm-badge {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 11px;
+            margin-left: 8px;
+        }
+        @media (max-width: 768px) {
+            .el-table .cell {
+                font-size: 12px;
+            }
+            .prediction-value {
+                display: block;
+                margin-left: 0;
+                margin-top: 4px;
+            }
+        }
+    </style>
+</head>
+<body>
+<div id="app">
+    <div class="header">
+        <div class="title-main">📋 数据列表 · LSTM实时预测系统</div>
+        <div class="sub-info">
+            陈湘  202340700111
+        </div>
+        <div style="text-align: center;">
+            <a href="/chart" class="nav-link">📊 点击跳转至动态图表 →</a>
+        </div>
+    </div>
+
+    <div class="table-container">
+        <div class="filter-bar">
+            <el-button type="primary" icon="el-icon-plus" size="medium" @click="openAddDialog">添加数据</el-button>
+        </div>
+
+        <el-table :data="displayData" stripe fit highlight-current-row v-loading="loading" element-loading-text="LSTM预测计算中...">
+            <el-table-column label="编号" prop="id" width="80" align="center"></el-table-column>
+            <el-table-column label="温度(℃)" align="center">
+                <template slot-scope="scope">
+                    <span class="actual-value">{{ scope.row.temp }} ℃</span>
+                    <span class="prediction-value">LSTM: {{ getPredDisplay(scope.row, 'temp') }}</span>
+                </template>
+            </el-table-column>
+            <el-table-column label="湿度(%)" align="center">
+                <template slot-scope="scope">
+                    <span class="actual-value">{{ scope.row.hum }} %</span>
+                    <span class="prediction-value">LSTM: {{ getPredDisplay(scope.row, 'hum') }}</span>
+                </template>
+            </el-table-column>
+            <el-table-column label="光强(lux)" align="center">
+                <template slot-scope="scope">
+                    <span class="actual-value">{{ scope.row.light }} lux</span>
+                    <span class="prediction-value">LSTM: {{ getPredDisplay(scope.row, 'light') }}</span>
+                </template>
+            </el-table-column>
+            <el-table-column label="雷达(cm)" align="center">
+                <template slot-scope="scope">
+                    <span class="actual-value">{{ scope.row.rd }} cm</span>
+                    <span class="prediction-value">LSTM: {{ getPredDisplay(scope.row, 'rd') }}</span>
+                </template>
+            </el-table-column>
+            <el-table-column label="置信度" align="center" width="100">
+                <template slot-scope="scope">
+                    <span class="confidence-badge" v-if="scope.row.confidence">
+                        {{ (scope.row.confidence * 100).toFixed(0) }}%
+                    </span>
+                    <span v-else>--</span>
+                </template>
+            </el-table-column>
+            <el-table-column label="时间" prop="time" width="160" align="center"></el-table-column>
+            <el-table-column label="IP" prop="ip" width="120" align="center"></el-table-column>
+            <el-table-column label="操作" align="center" width="150">
+                <template slot-scope="{row, $index}">
+                    <el-button type="primary" size="mini" @click="editRow(row)">编辑</el-button>
+                    <el-button type="danger" size="mini" @click="deleteRow(row, $index)">删除</el-button>
+                </template>
+            </el-table-column>
+        </el-table>
+
+        <div style="margin-top: 20px; text-align: right">
+            <el-pagination
+                    @size-change="handleSizeChange"
+                    @current-change="handleCurrentChange"
+                    :current-page="page"
+                    :page-sizes="[10, 15, 20]"
+                    :page-size="limit"
+                    layout="total, sizes, prev, pager, next"
+                    :total="totalCount"
+                    background>
+            </el-pagination>
+        </div>
+    </div>
+
+    <!-- 添加/编辑弹窗 -->
+    <el-dialog :title="dialogTitle" :visible.sync="dialogVisible" width="30%">
+        <el-form :model="formData" label-width="80px">
+            <el-form-item label="温度">
+                <el-input v-model="formData.temp" type="number" placeholder="℃"></el-input>
+            </el-form-item>
+            <el-form-item label="湿度">
+                <el-input v-model="formData.hum" type="number" placeholder="%"></el-input>
+            </el-form-item>
+            <el-form-item label="光照强度">
+                <el-input v-model="formData.light" type="number" placeholder="lux"></el-input>
+            </el-form-item>
+            <el-form-item label="雷达距离">
+                <el-input v-model="formData.rd" type="number" placeholder="cm"></el-input>
+            </el-form-item>
+        </el-form>
+        <span slot="footer">
+            <el-button @click="dialogVisible=false">取消</el-button>
+            <el-button type="primary" @click="submitForm">确定</el-button>
+        </span>
+    </el-dialog>
+</div>
+
+<script>
+    // ==================== 前端 LSTM 预测器（支持自定义范围） ====================
+    class FrontLstmPredictor {
+        constructor(inputSteps = 5, minVal = 0, maxVal = 100) {
+            this.INPUT_STEPS = inputSteps;
+            this.LEARNING_RATE = 0.02;
+            this.MOMENTUM = 0.9;
+            this.minVal = minVal;
+            this.maxVal = maxVal;
+
+            this.inputWeights = new Array(inputSteps);
+            this.hiddenWeights = new Array(inputSteps);
+            this.inputWeightDelta = new Array(inputSteps);
+            this.hiddenWeightDelta = new Array(inputSteps);
+
+            for (let i = 0; i < inputSteps; i++) {
+                this.inputWeights[i] = (Math.random() - 0.5) * 0.5;
+                this.hiddenWeights[i] = (Math.random() - 0.5) * 0.5;
+                this.inputWeightDelta[i] = 0;
+                this.hiddenWeightDelta[i] = 0;
+            }
+            this.outputWeight = (Math.random() - 0.5) * 0.5;
+            this.outputWeightDelta = 0;
+            this.hiddenState = 0;
+            this.cellState = 0;
+            this.lastError = 0;
+            this.adaptiveFactor = 1.0;
+        }
+
+        sigmoid(x) { return 1 / (1 + Math.exp(-x)); }
+        tanh(x) { return Math.tanh(x); }
+        tanhDerivative(x) { let t = Math.tanh(x); return 1 - t * t; }
+
+        normalize(arr) {
+            let min = Math.min(...arr);
+            let max = Math.max(...arr);
+            let range = max - min;
+            if (range < 0.0001) range = 1;
+            return arr.map(v => (v - min) / range);
+        }
+
+        denormalize(norm, original) {
+            let min = Math.min(...original);
+            let max = Math.max(...original);
+            let range = max - min;
+            if (range < 0.0001) range = 1;
+            let val = norm * range + min;
+            return Math.max(this.minVal, Math.min(this.maxVal, val));
+        }
+
+        detectTrend(values) {
+            if (values.length < 2) return 0;
+            let trend = 0;
+            for (let i = 1; i < values.length; i++) trend += (values[i] - values[i-1]);
+            trend /= (values.length - 1);
+            let range = this.maxVal - this.minVal;
+            let normalizedTrend = trend / (range + 0.0001);
+            return Math.tanh(normalizedTrend);
+        }
+
+        lstmPredict(values) {
+            if (!values || values.length < this.INPUT_STEPS) {
+                return values.length ? values[values.length-1] : (this.minVal + this.maxVal) / 2;
+            }
+            let start = values.length - this.INPUT_STEPS;
+            let inputSeq = [];
+            for (let i = 0; i < this.INPUT_STEPS; i++) inputSeq.push(values[start + i]);
+            let norm = this.normalize(inputSeq);
+
+            let forgetSum = 0, inputSum = 0, outputSum = 0, candSum = 0;
+            for (let i = 0; i < this.INPUT_STEPS; i++) {
+                forgetSum += this.inputWeights[i] * norm[i] + this.hiddenWeights[i] * this.hiddenState;
+                inputSum += this.inputWeights[i] * norm[i] + this.hiddenWeights[i] * this.hiddenState;
+                outputSum += this.inputWeights[i] * norm[i] + this.hiddenWeights[i] * this.hiddenState;
+                candSum += this.inputWeights[i] * norm[i];
+            }
+
+            let forgetGate = this.sigmoid(forgetSum);
+            let inputGate = this.sigmoid(inputSum + 0.5);
+            let outputGate = this.sigmoid(outputSum);
+            let candidateCell = this.tanh(candSum);
+
+            this.cellState = forgetGate * this.cellState + inputGate * candidateCell;
+            this.hiddenState = outputGate * this.tanh(this.cellState);
+
+            let rawOutput = this.outputWeight * this.hiddenState;
+            let trend = this.detectTrend(inputSeq);
+            let prediction = rawOutput + trend * 0.2;
+            prediction = this.denormalize(prediction, inputSeq);
+            prediction = prediction + (Math.random() - 0.5) * prediction * 0.005 * this.adaptiveFactor;
+            return Math.max(this.minVal, Math.min(this.maxVal, prediction));
+        }
+
+        train(values, target) {
+            if (!values || values.length < this.INPUT_STEPS) return;
+            let start = values.length - this.INPUT_STEPS;
+            let inputSeq = [];
+            for (let i = 0; i < this.INPUT_STEPS; i++) inputSeq.push(values[start + i]);
+            let norm = this.normalize(inputSeq);
+            let targetNorm = (target - Math.min(...inputSeq)) / (Math.max(...inputSeq) - Math.min(...inputSeq) + 0.0001);
+
+            let forgetSum = 0, inputSum = 0, outputSum = 0, candSum = 0;
+            for (let i = 0; i < this.INPUT_STEPS; i++) {
+                forgetSum += this.inputWeights[i] * norm[i] + this.hiddenWeights[i] * this.hiddenState;
+                inputSum += this.inputWeights[i] * norm[i] + this.hiddenWeights[i] * this.hiddenState;
+                outputSum += this.inputWeights[i] * norm[i] + this.hiddenWeights[i] * this.hiddenState;
+                candSum += this.inputWeights[i] * norm[i];
+            }
+
+            let forgetGate = this.sigmoid(forgetSum);
+            let inputGate = this.sigmoid(inputSum + 0.5);
+            let outputGate = this.sigmoid(outputSum);
+            let candidateCell = this.tanh(candSum);
+            this.cellState = forgetGate * this.cellState + inputGate * candidateCell;
+            this.hiddenState = outputGate * this.tanh(this.cellState);
+            let prediction = this.outputWeight * this.hiddenState;
+
+            let error = targetNorm - prediction;
+            this.lastError = error;
+            let outputGradient = error * this.LEARNING_RATE;
+            outputGradient = Math.max(-0.5, Math.min(0.5, outputGradient));
+            let newOutputDelta = this.MOMENTUM * this.outputWeightDelta + outputGradient * this.hiddenState;
+            this.outputWeight += newOutputDelta;
+            this.outputWeightDelta = newOutputDelta;
+            this.outputWeight = Math.max(-2, Math.min(2, this.outputWeight));
+
+            let hiddenGradient = outputGradient * this.outputWeight * this.tanhDerivative(this.hiddenState);
+            hiddenGradient = Math.max(-0.5, Math.min(0.5, hiddenGradient));
+            for (let i = 0; i < this.INPUT_STEPS; i++) {
+                let newInputDelta = this.MOMENTUM * this.inputWeightDelta[i] + this.LEARNING_RATE * hiddenGradient * norm[i];
+                this.inputWeights[i] += newInputDelta;
+                this.inputWeightDelta[i] = newInputDelta;
+                this.inputWeights[i] = Math.max(-0.8, Math.min(0.8, this.inputWeights[i]));
+            }
+
+            if (Math.abs(error) > 0.2) this.adaptiveFactor = Math.min(1.5, this.adaptiveFactor * 1.02);
+            else if (Math.abs(error) < 0.05) this.adaptiveFactor = Math.max(0.6, this.adaptiveFactor * 0.98);
+        }
+
+        reset() {
+            this.hiddenState = 0;
+            this.cellState = 0;
+            this.lastError = 0;
+            this.adaptiveFactor = 1;
+        }
+    }
+
+    // Vue 应用
+    new Vue({
+        el: "#app",
+        data: {
+            loading: false,
+            allData: [],
+            page: 1,
+            limit: 15,
+            dialogVisible: false,
+            dialogTitle: '添加数据',
+            isEdit: false,
+            editId: null,
+            formData: { temp: '', hum: '', light: '', rd: '' },
+            refreshTimer: null,
+            // 每个传感器的预测器实例（使用各自的范围）
+            tempPredictor: new FrontLstmPredictor(5, 0, 45),
+            humPredictor: new FrontLstmPredictor(5, 0, 100),
+            lightPredictor: new FrontLstmPredictor(5, 0, 1300),
+            rdPredictor: new FrontLstmPredictor(5, 0, 150)
+        },
+        computed: {
+            totalCount() { return this.allData.length; },
+            displayData() {
+                let start = (this.page - 1) * this.limit;
+                return this.allData.slice(start, start + this.limit);
+            }
+        },
+        mounted() {
+            this.fetchDataAndPredict();
+            this.refreshTimer = setInterval(() => {
+                this.fetchDataAndPredict();
+            }, 3000);
+        },
+        beforeDestroy() {
+            if (this.refreshTimer) clearInterval(this.refreshTimer);
+        },
+        methods: {
+            async fetchDataAndPredict() {
+                this.loading = true;
+                try {
+                    const res = await axios.get('/selectAll');
+                    let rawData = res.data || [];
+
+                    // 按时间倒序排序（最新数据在前）
+                    rawData.sort((a, b) => (b.time || '').localeCompare(a.time || ''));
+
+                    // 获取按时间正序的数据（用于LSTM训练）
+                    let ascData = [...rawData].reverse();
+
+                    let tempVals = ascData.map(d => parseFloat(d.temp) || 0);
+                    let humVals = ascData.map(d => parseFloat(d.hum) || 0);
+                    let lightVals = ascData.map(d => parseFloat(d.light) || 0);
+                    let rdVals = ascData.map(d => parseFloat(d.rd) || 0);
+
+                    // 重置预测器
+                    this.tempPredictor.reset();
+                    this.humPredictor.reset();
+                    this.lightPredictor.reset();
+                    this.rdPredictor.reset();
+
+                    let tempPreds = [], humPreds = [], lightPreds = [], rdPreds = [];
+                    let confidences = [];
+
+                    // 在线学习预测
+                    for (let i = 0; i < tempVals.length; i++) {
+                        // 温度预测
+                        let tPred = 0;
+                        if (i < 5) tPred = tempVals[i];
+                        else {
+                            let window = tempVals.slice(i-5, i);
+                            tPred = this.tempPredictor.lstmPredict(window);
+                        }
+                        tempPreds.push(tPred);
+                        if (i >= 5) {
+                            let trainWindow = tempVals.slice(i-5, i);
+                            this.tempPredictor.train(trainWindow, tempVals[i]);
+                        }
+
+                        // 湿度预测
+                        let hPred = 0;
+                        if (i < 5) hPred = humVals[i];
+                        else {
+                            let win = humVals.slice(i-5, i);
+                            hPred = this.humPredictor.lstmPredict(win);
+                        }
+                        humPreds.push(hPred);
+                        if (i >= 5) this.humPredictor.train(humVals.slice(i-5, i), humVals[i]);
+
+                        // 光照预测
+                        let lPred = 0;
+                        if (i < 5) lPred = lightVals[i];
+                        else {
+                            let win = lightVals.slice(i-5, i);
+                            lPred = this.lightPredictor.lstmPredict(win);
+                        }
+                        lightPreds.push(lPred);
+                        if (i >= 5) this.lightPredictor.train(lightVals.slice(i-5, i), lightVals[i]);
+
+                        // 雷达预测
+                        let rPred = 0;
+                        if (i < 5) rPred = rdVals[i];
+                        else {
+                            let win = rdVals.slice(i-5, i);
+                            rPred = this.rdPredictor.lstmPredict(win);
+                        }
+                        rdPreds.push(rPred);
+                        if (i >= 5) this.rdPredictor.train(rdVals.slice(i-5, i), rdVals[i]);
+
+                        // 置信度
+                        let conf = 0.75;
+                        if (i > 0) {
+                            let tempErr = Math.abs(tempVals[i] - tempPreds[i]) / (tempVals[i] + 0.1);
+                            let lightErr = Math.abs(lightVals[i] - lightPreds[i]) / (lightVals[i] + 1);
+                            let avgErr = (tempErr + lightErr) / 2;
+                            conf = Math.max(0.5, Math.min(0.95, 0.85 - avgErr * 0.5));
+                        }
+                        confidences.push(conf);
+                    }
+
+                    // 构建最终数据（按倒序，预测值需要对应倒序）
+                    let ascPreds = {
+                        temp: tempPreds,
+                        hum: humPreds,
+                        light: lightPreds,
+                        rd: rdPreds,
+                        conf: confidences
+                    };
+
+                    this.allData = rawData.map((item, idx) => {
+                        // rawData是倒序，ascData是正序，需要找到对应的正序索引
+                        let ascIndex = ascData.findIndex(asc => asc.id === item.id);
+                        return {
+                            ...item,
+                            temp_pred: ascPreds.temp[ascIndex] || parseFloat(item.temp),
+                            hum_pred: ascPreds.hum[ascIndex] || parseFloat(item.hum),
+                            light_pred: ascPreds.light[ascIndex] || parseFloat(item.light),
+                            rd_pred: ascPreds.rd[ascIndex] || parseFloat(item.rd),
+                            confidence: ascPreds.conf[ascIndex] || 0.7
+                        };
+                    });
+
+                    console.log("数据加载完成，共 " + this.allData.length + " 条，最新在前");
+                } catch(e) {
+                    console.error("获取数据失败", e);
+                }
+                this.loading = false;
+            },
+
+            getPredDisplay(row, type) {
+                let val = null;
+                if (type === 'temp') val = row.temp_pred;
+                else if (type === 'hum') val = row.hum_pred;
+                else if (type === 'light') val = row.light_pred;
+                else val = row.rd_pred;
+                if (val === undefined || val === null) return '--';
+                if (type === 'light') return Math.round(val) + ' lux';
+                return val.toFixed(1) + (type === 'temp' ? '℃' : (type === 'hum' ? '%' : 'cm'));
+            },
+
+            handleSizeChange(size) { this.limit = size; this.page = 1; },
+            handleCurrentChange(p) { this.page = p; },
+
+            openAddDialog() {
+                this.dialogTitle = '添加数据';
+                this.isEdit = false;
+                this.formData = { temp: '', hum: '', light: '', rd: '' };
+                this.dialogVisible = true;
+            },
+
+            editRow(row) {
+                this.dialogTitle = '编辑数据';
+                this.isEdit = true;
+                this.editId = row.id;
+                this.formData = {
+                    temp: row.temp,
+                    hum: row.hum,
+                    light: row.light,
+                    rd: row.rd
+                };
+                this.dialogVisible = true;
+            },
+
+            async submitForm() {
+                try {
+                    if (this.isEdit) {
+                        await axios.post('/updateCollDateById', {
+                            id: this.editId,
+                            temp: this.formData.temp,
+                            hum: this.formData.hum,
+                            light: this.formData.light,
+                            rd: this.formData.rd
+                        });
+                        this.$message.success('修改成功');
+                    } else {
+                        await axios.post('/insertCollData', {
+                            temp: this.formData.temp,
+                            hum: this.formData.hum,
+                            light: this.formData.light,
+                            rd: this.formData.rd,
+                            ip: 'web',
+                            time: new Date().toISOString().slice(0, 19).replace('T', ' ')
+                        });
+                        this.$message.success('添加成功');
+                    }
+                    this.dialogVisible = false;
+                    await this.fetchDataAndPredict();
+                } catch(e) {
+                    this.$message.error('操作失败');
+                }
+            },
+
+            async deleteRow(row, idx) {
+                try {
+                    await axios.get('/deleteCollDataById?id=' + row.id);
+                    this.$message.success('删除成功');
+                    await this.fetchDataAndPredict();
+                } catch(e) {
+                    this.$message.error('删除失败');
+                }
+            }
+        }
+    });
+</script>
+</body>
+</html>

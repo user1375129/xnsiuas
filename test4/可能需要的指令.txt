@@ -1,0 +1,19 @@
+# 临时关闭所有内核消息打印到控制台
+echo 0 > /proc/sys/kernel/printk
+
+# 恢复（如果需要）
+echo 7 > /proc/sys/kernel/printk
+
+阴码 逐列式 逆向 C51
+// 组合1：正常方向
+oled_write_cmd(0xA0);  // 段重映射 (0xA0 = 正常)
+oled_write_cmd(0xC0);  // COM扫描方向 (0xC0 = 正常)
+
+oled_write_cmd(0xA1);  // 段重映射 (左右镜像)
+oled_write_cmd(0xC8);  // COM扫描方向 (上下镜像)
+
+stty -F /dev/ttyS1 115200 raw -echo
+echo -e "AT\r\n" > /dev/ttyS1
+cat /dev/ttyS1 &
+sleep 2
+killall cat

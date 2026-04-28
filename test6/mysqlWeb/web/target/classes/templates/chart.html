@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>数据可视化 - 采集值与LSTM预测值对比</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <style>
+        body {
+            background: #f0f4f8;
+            margin: 0;
+            padding: 20px;
+            font-family: 'Segoe UI', 'Arial', sans-serif;
+        }
+        .main-title {
+            text-align: center;
+            font-size: 70px;
+            color: #8fbbf6;
+            font-family: Arial, sans-serif;
+            margin: 0 0 10px 0;
+            letter-spacing: 2px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.05);
+        }
+        .sub-info {
+            text-align: center;
+            margin-top: 5px;
+            margin-bottom: 15px;
+            color: #5aa9dd;
+            font-weight: 500;
+        }
+        .back-link {
+            text-align: center;
+            font-size: 18px;
+            margin: 0 0 20px 0;
+        }
+        .back-link a {
+            color: #f8b86c;
+            text-decoration: none;
+            font-weight: bold;
+            background: #2c3e4e;
+            padding: 6px 18px;
+            border-radius: 30px;
+            transition: all 0.2s;
+        }
+        .back-link a:hover {
+            background: #1e2f3a;
+            color: #ffd966;
+        }
+        .chart-container {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 20px;
+            margin-top: 15px;
+        }
+        .chart-card {
+            background: #ffffff;
+            border-radius: 24px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.08);
+            padding: 12px;
+            transition: transform 0.2s;
+            width: calc(50% - 30px);
+            min-width: 320px;
+            box-sizing: border-box;
+        }
+        .chart-card:hover {
+            transform: translateY(-4px);
+        }
+        .chart-box {
+            width: 100%;
+            height: 400px;
+        }
+        @media (max-width: 780px) {
+            .chart-card {
+                width: 100%;
+            }
+            .main-title { font-size: 48px; }
+        }
+        .legend-note {
+            text-align: center;
+            font-size: 13px;
+            color: #5f7f9e;
+            margin-top: 8px;
+            background: #eef3fc;
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+        }
+        .footer-tip {
+            text-align: center;
+            margin-top: 25px;
+            font-size: 13px;
+            color: #6c8eae;
+        }
+        .lstm-badge {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 11px;
+            margin-left: 8px;
+        }
+    </style>
+</head>
+<body>
+<h1 class="main-title">📊 图表展示 · 实测值 & LSTM预测对比</h1>
+<div class="sub-info">
+    陈湘  202340700111
+</div>
+<div class="back-link">
+    <a href="/">🔙 返回动态列表展示</a>
+</div>
+
+<div class="chart-container">
+    <div class="chart-card">
+        <div id="temp" class="chart-box"></div>
+        <div class="legend-note">🌡️ 红色实线: 实测温度 &nbsp;|&nbsp; 🟣 紫色虚线: LSTM预测温度</div>
+    </div>
+    <div class="chart-card">
+        <div id="hum" class="chart-box"></div>
+        <div class="legend-note">💧 蓝色柱: 实测湿度 &nbsp;|&nbsp; 🟠 橙色虚线: LSTM预测湿度</div>
+    </div>
+    <div class="chart-card">
+        <div id="light" class="chart-box"></div>
+        <div class="legend-note">☀️ 蓝色柱状: 实测光照 &nbsp;|&nbsp; 🟢 红色虚线: LSTM预测光照</div>
+    </div>
+    <div class="chart-card">
+        <div id="rd" class="chart-box"></div>
+        <div class="legend-note">📡 雷达测距 (cm) &nbsp;|&nbsp; 蓝色散点: 实测距离 &nbsp; 棕色虚线: LSTM预测距离</div>
+    </div>
+</div>
+
+<script>
+    // 初始化echarts实例
+    var tempChart = echarts.init(document.getElementById('temp'));
+    var humChart = echarts.init(document.getElementById('hum'));
+    var lightChart = echarts.init(document.getElementById('light'));
+    var rdChart = echarts.init(document.getElementById('rd'));
+
+    // ==================== 前端 LSTM 预测器（支持自定义范围） ====================
+    class LstmPredictor {
+        constructor(inputSteps = 5, minVal = 0, maxVal = 100) {
+            this.INPUT_STEPS = inputSteps;
+            this.LEARNING_RATE = 0.02;
+            this.MOMENTUM = 0.9;
+            this.minVal = minVal;
+            this.maxVal = maxVal;
+
+            this.inputWeights = new Array(inputSteps);
+            this.hiddenWeights = new Array(inputSteps);
+            this.inputWeightDelta = new Array(inputSteps);
+            this.hiddenWeightDelta = new Array(inputSteps);
+
+            for (let i = 0; i < inputSteps; i++) {
+                this.inputWeights[i] = (Math.random() - 0.5) * 0.5;
+                this.hiddenWeights[i] = (Math.random() - 0.5) * 0.5;
+                this.inputWeightDelta[i] = 0;
+                this.hiddenWeightDelta[i] = 0;
+            }
+            this.outputWeight = (Math.random() - 0.5) * 0.5;
+            this.outputWeightDelta = 0;
+            this.hiddenState = 0;
+            this.cellState = 0;
+            this.lastError = 0;
+            this.adaptiveFactor = 1.0;
+        }
+
+        sigmoid(x) { return 1.0 / (1.0 + Math.exp(-x)); }
+        tanh(x) { return Math.tanh(x); }
+        tanhDerivative(x) { let t = Math.tanh(x); return 1 - t * t; }
+
+        normalize(values) {
+            let min = Math.min(...values);
+            let max = Math.max(...values);
+            let range = max - min;
+            if (range < 0.0001) range = 1;
+            return values.map(v => (v - min) / range);
+        }
+
+        denormalize(normalized, original) {
+            let min = Math.min(...original);
+            let max = Math.max(...original);
+            let range = max - min;
+            if (range < 0.0001) range = 1;
+            let result = normalized * range + min;
+            // 使用传感器的实际范围限制
+            return Math.max(this.minVal, Math.min(this.maxVal, result));
+        }
+
+        detectTrend(values) {
+            if (values.length < 2) return 0;
+            let trend = 0;
+            for (let i = 1; i < values.length; i++) trend += (values[i] - values[i-1]);
+            trend = trend / (values.length - 1);
+            // 根据数值范围调整趋势影响
+            let range = this.maxVal - this.minVal;
+            let normalizedTrend = trend / range;
+            return Math.tanh(normalizedTrend);
+        }
+
+        lstmPredict(values) {
+            if (!values || values.length < this.INPUT_STEPS) {
+                return values.length > 0 ? values[values.length - 1] : (this.minVal + this.maxVal) / 2;
+            }
+
+            let n = values.length;
+            let start = Math.max(0, n - this.INPUT_STEPS);
+            let inputSeq = [];
+            for (let i = 0; i < this.INPUT_STEPS; i++) inputSeq.push(values[start + i]);
+
+            let normalized = this.normalize(inputSeq);
+
+            let forgetGateSum = 0, inputGateSum = 0, outputGateSum = 0, candidateSum = 0;
+            for (let i = 0; i < this.INPUT_STEPS; i++) {
+                forgetGateSum += this.inputWeights[i] * normalized[i] + this.hiddenWeights[i] * this.hiddenState;
+                inputGateSum += this.inputWeights[i] * normalized[i] + this.hiddenWeights[i] * this.hiddenState;
+                outputGateSum += this.inputWeights[i] * normalized[i] + this.hiddenWeights[i] * this.hiddenState;
+                candidateSum += this.inputWeights[i] * normalized[i];
+            }
+
+            let forgetGate = this.sigmoid(forgetGateSum);
+            let inputGate = this.sigmoid(inputGateSum + 0.5);
+            let outputGate = this.sigmoid(outputGateSum);
+            let candidateCell = this.tanh(candidateSum);
+
+            this.cellState = forgetGate * this.cellState + inputGate * candidateCell;
+            this.hiddenState = outputGate * this.tanh(this.cellState);
+
+            let rawOutput = this.outputWeight * this.hiddenState;
+            let trend = this.detectTrend(inputSeq);
+            let prediction = rawOutput + trend * 0.2;
+            prediction = this.denormalize(prediction, inputSeq);
+
+            // 添加微小扰动
+            prediction = prediction + (Math.random() - 0.5) * prediction * 0.005 * this.adaptiveFactor;
+
+            return Math.max(this.minVal, Math.min(this.maxVal, prediction));
+        }
+
+        train(values, target) {
+            if (!values || values.length < this.INPUT_STEPS) return;
+
+            let start = values.length - this.INPUT_STEPS;
+            let inputSeq = [];
+            for (let i = 0; i < this.INPUT_STEPS; i++) inputSeq.push(values[start + i]);
+            let normalized = this.normalize(inputSeq);
+            let targetNorm = (target - Math.min(...inputSeq)) / (Math.max(...inputSeq) - Math.min(...inputSeq) + 0.0001);
+
+            // 前向传播
+            let forgetSum = 0, inputSum = 0, outputSum = 0, candSum = 0;
+            for (let i = 0; i < this.INPUT_STEPS; i++) {
+                forgetSum += this.inputWeights[i] * normalized[i] + this.hiddenWeights[i] * this.hiddenState;
+                inputSum += this.inputWeights[i] * normalized[i] + this.hiddenWeights[i] * this.hiddenState;
+                outputSum += this.inputWeights[i] * normalized[i] + this.hiddenWeights[i] * this.hiddenState;
+                candSum += this.inputWeights[i] * normalized[i];
+            }
+
+            let forgetGate = this.sigmoid(forgetSum);
+            let inputGate = this.sigmoid(inputSum + 0.5);
+            let outputGate = this.sigmoid(outputSum);
+            let candidateCell = this.tanh(candSum);
+
+            this.cellState = forgetGate * this.cellState + inputGate * candidateCell;
+            this.hiddenState = outputGate * this.tanh(this.cellState);
+            let prediction = this.outputWeight * this.hiddenState;
+
+            let error = targetNorm - prediction;
+            this.lastError = error;
+
+            // 更新权重
+            let outputGradient = error * this.LEARNING_RATE;
+            outputGradient = Math.max(-0.5, Math.min(0.5, outputGradient));
+            let newOutputDelta = this.MOMENTUM * this.outputWeightDelta + outputGradient * this.hiddenState;
+            this.outputWeight += newOutputDelta;
+            this.outputWeightDelta = newOutputDelta;
+            this.outputWeight = Math.max(-2, Math.min(2, this.outputWeight));
+
+            let hiddenGradient = outputGradient * this.outputWeight * this.tanhDerivative(this.hiddenState);
+            hiddenGradient = Math.max(-0.5, Math.min(0.5, hiddenGradient));
+            for (let i = 0; i < this.INPUT_STEPS; i++) {
+                let newInputDelta = this.MOMENTUM * this.inputWeightDelta[i] + this.LEARNING_RATE * hiddenGradient * normalized[i];
+                this.inputWeights[i] += newInputDelta;
+                this.inputWeightDelta[i] = newInputDelta;
+                this.inputWeights[i] = Math.max(-0.8, Math.min(0.8, this.inputWeights[i]));
+            }
+
+            // 自适应因子
+            if (Math.abs(error) > 0.2) this.adaptiveFactor = Math.min(1.5, this.adaptiveFactor * 1.02);
+            else if (Math.abs(error) < 0.05) this.adaptiveFactor = Math.max(0.6, this.adaptiveFactor * 0.98);
+        }
+
+        predictNextN(history, n) {
+            if (!history || history.length < this.INPUT_STEPS) {
+                let lastVal = history.length > 0 ? history[history.length - 1] : (this.minVal + this.maxVal) / 2;
+                return new Array(n).fill(lastVal);
+            }
+
+            let predictions = [];
+            let currentWindow = [...history.slice(-this.INPUT_STEPS)];
+
+            for (let step = 0; step < n; step++) {
+                let pred = this.lstmPredict(currentWindow);
+                predictions.push(pred);
+                currentWindow.shift();
+                currentWindow.push(pred);
+            }
+            return predictions;
+        }
+
+        resetState() {
+            this.hiddenState = 0;
+            this.cellState = 0;
+            this.lastError = 0;
+            this.adaptiveFactor = 1.0;
+        }
+    }
+
+    // 为每个传感器创建独立的LSTM预测器（使用各自的实际范围）
+    // 温度: 0-45°C, 湿度: 0-100%, 光照: 0-1300 lux, 雷达: 0-150 cm
+    var tempLSTM = new LstmPredictor(5, 0, 45);
+    var humLSTM = new LstmPredictor(5, 0, 100);
+    var lightLSTM = new LstmPredictor(5, 0, 1300);
+    var rdLSTM = new LstmPredictor(5, 0, 150);
+
+    function clamp(value, min, max) {
+        if (isNaN(value)) return min;
+        return Math.min(max, Math.max(min, value));
+    }
+
+    // 获取全程预测值（历史拟合 + 未来预测）- 使用在线学习
+    function getFullPredictions(historySeq, predictor, futureSteps = 5, minVal, maxVal) {
+        if (!historySeq || historySeq.length === 0) {
+            return { allPredictions: [], futurePredictions: [] };
+        }
+
+        let historyCount = historySeq.length;
+        let historyPredictions = [];
+
+        // 重置预测器状态
+        predictor.resetState();
+
+        // 历史拟合：逐点训练和预测（模拟在线学习）
+        for (let i = 0; i < historyCount; i++) {
+            if (i < 5) {
+                // 前5个点直接用真实值
+                historyPredictions.push(historySeq[i]);
+                // 如果后面有足够数据，用当前真实值训练（但前5个点不训练）
+                if (i >= 4 && i + 1 < historyCount) {
+                    let window = historySeq.slice(0, i + 1);
+                    if (window.length >= 5) {
+                        let trainWindow = window.slice(-5);
+                        predictor.train(trainWindow.slice(0, -1), trainWindow[trainWindow.length - 1]);
+                    }
+                }
+            } else {
+                // 用前5个点预测当前值
+                let window = historySeq.slice(i - 5, i);
+                let pred = predictor.lstmPredict(window);
+                let clampedPred = clamp(pred, minVal, maxVal);
+                historyPredictions.push(clampedPred);
+                // 用真实值训练
+                predictor.train(window, historySeq[i]);
+            }
+        }
+
+        // 未来预测（使用训练好的预测器）
+        let futurePredictions = predictor.predictNextN(historySeq, futureSteps);
+        futurePredictions = futurePredictions.map(v => clamp(v, minVal, maxVal));
+
+        let allPredictions = [...historyPredictions, ...futurePredictions];
+
+        return { allPredictions, futurePredictions, historyPredictions };
+    }
+
+    // 核心绘图函数
+    function draw() {
+        $.ajax({
+            url: '/selectAll',
+            type: 'get',
+            dataType: 'json',
+            success: function (data) {
+                if (!data || data.length === 0) {
+                    console.warn("暂无数据");
+                    return;
+                }
+
+                // 按时间正序排序（历史在前，最新在后）
+                let sortedData = [...data];
+                sortedData.sort((a, b) => {
+                    let ta = a.time || '';
+                    let tb = b.time || '';
+                    return ta.localeCompare(tb);
+                });
+
+                // 取最近30条数据用于展示
+                let recentData = sortedData.slice(-30);
+                let tempSeq = [], humSeq = [], lightSeq = [], rdSeq = [];
+                let timeSeq = [];
+
+                for (let i = 0; i < recentData.length; i++) {
+                    let item = recentData[i];
+                    tempSeq.push(parseFloat(item.temp) || 0);
+                    humSeq.push(parseFloat(item.hum) || 0);
+                    lightSeq.push(parseFloat(item.light) || 0);
+                    rdSeq.push(parseFloat(item.rd) || 0);
+                    let timeStr = item.time ? item.time.split(' ')[1] : '';
+                    timeSeq.push(timeStr ? timeStr.substring(0, 5) : (i+1).toString());
+                }
+
+                let historyCount = tempSeq.length;
+                let futureSteps = 3;
+
+                let fullXLabels = [...timeSeq];
+                for (let i = 1; i <= futureSteps; i++) {
+                    fullXLabels.push(`+${i}`);
+                }
+
+                // ========== 温度 (0-45°C) ==========
+                console.log("温度数据:", tempSeq);
+                let tempResult = getFullPredictions(tempSeq, tempLSTM, futureSteps, 0, 45);
+                let tempFullPredictions = tempResult.allPredictions;
+
+                let tempRealData = [];
+                let tempPredData = [];
+                for (let i = 0; i < historyCount + futureSteps; i++) {
+                    if (i < historyCount) {
+                        tempRealData.push(tempSeq[i]);
+                        tempPredData.push(tempFullPredictions[i]);
+                    } else {
+                        tempRealData.push(null);
+                        tempPredData.push(tempFullPredictions[i]);
+                    }
+                }
+
+                tempChart.setOption({
+                    title: { text: '🌡️ 温度变化趋势 & LSTM预测', left: 'center', textStyle: { fontSize: 16, color: '#ff6666' } },
+                    tooltip: { trigger: 'axis', formatter: function(params) {
+                            let result = params[0].axisValue + '<br/>';
+                            for(let p of params) {
+                                if(p.value !== null && p.value !== undefined) {
+                                    result += `${p.marker} ${p.seriesName}: ${p.value.toFixed(1)} ℃<br/>`;
+                                }
+                            }
+                            return result;
+                        } },
+                    legend: { data: ['实测温度', 'LSTM预测温度'], left: 'left' },
+                    xAxis: { type: 'category', data: fullXLabels, axisLabel: { rotate: 45, interval: 3 } },
+                    yAxis: { type: 'value', name: '温度 (℃)', min: 0, max: 45 },
+                    series: [
+                        { name: '实测温度', type: 'line', data: tempRealData, smooth: true, lineStyle: { width: 3, color: '#ff6666' }, symbol: 'circle', areaStyle: { opacity: 0.1 } },
+                        { name: 'LSTM预测温度', type: 'line', data: tempPredData, lineStyle: { width: 2.5, color: '#9b59b6', type: 'dashed' }, symbol: 'diamond', connectNulls: true, smooth: true }
+                    ],
+                    grid: { containLabel: true, bottom: 20, top: 60 }
+                }, true);
+
+                // ========== 湿度 (0-100%) ==========
+                let humResult = getFullPredictions(humSeq, humLSTM, futureSteps, 0, 100);
+                let humFullPredictions = humResult.allPredictions;
+
+                let humRealData = [];
+                let humPredData = [];
+                for (let i = 0; i < historyCount + futureSteps; i++) {
+                    if (i < historyCount) {
+                        humRealData.push(humSeq[i]);
+                        humPredData.push(humFullPredictions[i]);
+                    } else {
+                        humRealData.push(null);
+                        humPredData.push(humFullPredictions[i]);
+                    }
+                }
+
+                humChart.setOption({
+                    title: { text: '💧 湿度变化趋势 & LSTM预测', left: 'center', textStyle: { fontSize: 16, color: '#66ccff' } },
+                    tooltip: { trigger: 'axis', formatter: function(params) {
+                            let result = params[0].axisValue + '<br/>';
+                            for(let p of params) {
+                                if(p.value !== null && p.value !== undefined) {
+                                    result += `${p.marker} ${p.seriesName}: ${p.value.toFixed(1)} %<br/>`;
+                                }
+                            }
+                            return result;
+                        } },
+                    legend: { data: ['实测湿度', 'LSTM预测湿度'], left: 'left' },
+                    xAxis: { type: 'category', data: fullXLabels, axisLabel: { rotate: 45, interval: 3 } },
+                    yAxis: { type: 'value', name: '湿度 (%)', min: 0, max: 100 },
+                    series: [
+                        { name: '实测湿度', type: 'bar', data: humRealData, barWidth: '35%', itemStyle: { borderRadius: [5,5,0,0], color: '#66ccff' } },
+                        { name: 'LSTM预测湿度', type: 'line', data: humPredData, barWidth: '35%', itemStyle: { color: '#f39c12', borderType: 'dashed', borderWidth: 1.5, borderColor: '#e67e22', opacity: 0.85 } }
+                    ],
+                    grid: { containLabel: true, bottom: 20, top: 60 }
+                }, true);
+
+                // ========== 光照 (0-1300 lux) - 修复范围 ==========
+                console.log("光照数据:", lightSeq);
+                let lightResult = getFullPredictions(lightSeq, lightLSTM, futureSteps, 0, 1300);
+                let lightFullPredictions = lightResult.allPredictions;
+
+                let lightRealData = [];
+                let lightPredData = [];
+                for (let i = 0; i < historyCount + futureSteps; i++) {
+                    if (i < historyCount) {
+                        lightRealData.push(lightSeq[i]);
+                        lightPredData.push(lightFullPredictions[i]);
+                    } else {
+                        lightRealData.push(null);
+                        lightPredData.push(lightFullPredictions[i]);
+                    }
+                }
+
+                lightChart.setOption({
+                    title: { text: '☀️ 光照强度变化趋势 & LSTM预测', left: 'center', textStyle: { fontSize: 16, color: '#27ae60' } },
+                    tooltip: { trigger: 'axis', formatter: function(params) {
+                            let result = params[0].axisValue + '<br/>';
+                            for(let p of params) {
+                                if(p.value !== null && p.value !== undefined) {
+                                    result += `${p.marker} ${p.seriesName}: ${p.value.toFixed(0)} lux<br/>`;
+                                }
+                            }
+                            return result;
+                        } },
+                    legend: { data: ['实测光照', 'LSTM预测光照'], left: 'left' },
+                    yAxis: { type: 'category', data: fullXLabels, axisLabel: { rotate: 45, interval: 3 } },
+                    xAxis: { type: 'value', name: '光照强度 (lux)', min: 0, max: 1300 },
+                    series: [
+                        { name: '实测光照', type: 'bar', data: lightRealData, symbol: 'circle', symbolSize: 8, itemStyle: { color: '#3498db' } },
+                        { name: 'LSTM预测光照', type: 'line', data: lightPredData, lineStyle: { width: 2.5, color: '#e67e22', type: 'dashed' }, symbol: 'triangle', connectNulls: true, smooth: true }
+                    ],
+                    grid: { containLabel: true, bottom: 20, top: 60 }
+                }, true);
+
+                // ========== 雷达测距 (0-250 cm) ==========
+                let rdResult = getFullPredictions(rdSeq, rdLSTM, futureSteps, 0, 250);
+                let rdFullPredictions = rdResult.allPredictions;
+
+                let rdRealData = [];
+                let rdPredData = [];
+                for (let i = 0; i < historyCount + futureSteps; i++) {
+                    if (i < historyCount) {
+                        rdRealData.push(rdSeq[i]);
+                        rdPredData.push(rdFullPredictions[i]);
+                    } else {
+                        rdRealData.push(null);
+                        rdPredData.push(rdFullPredictions[i]);
+                    }
+                }
+
+                rdChart.setOption({
+                    title: { text: '📡 雷达测距趋势 & LSTM预测', left: 'center', textStyle: { fontSize: 16, color: '#e67e22' } },
+                    tooltip: { trigger: 'axis', formatter: function(params) {
+                            let result = params[0].axisValue + '<br/>';
+                            for(let p of params) {
+                                if(p.value !== null && p.value !== undefined) {
+                                    result += `${p.marker} ${p.seriesName}: ${p.value.toFixed(1)} cm<br/>`;
+                                }
+                            }
+                            return result;
+                        } },
+                    legend: { data: ['实测距离', 'LSTM预测距离'], left: 'left' },
+                    xAxis: { type: 'category', data: fullXLabels, axisLabel: { rotate: 45, interval: 3 } },
+                    yAxis: { type: 'value', name: '距离 (cm)', min: 0, max: 250 },
+                    series: [
+                        { name: '实测距离', type: 'scatter', data: rdRealData, smooth: true, lineStyle: { width: 3, color: '#e67e22' }, symbol: 'circle', areaStyle: { opacity: 0.1 } },
+                        { name: 'LSTM预测距离', type: 'line', data: rdPredData, lineStyle: { width: 2.5, color: '#774077', type: 'dashed' }, symbol: 'diamond', connectNulls: true, smooth: true }
+                    ],
+                    grid: { containLabel: true, bottom: 20, top: 60 }
+                }, true);
+
+                console.log("图表刷新完成");
+            },
+            error: function(err) {
+                console.error("数据获取失败", err);
+            }
+        });
+    }
+
+    draw();
+    setInterval(draw, 3000);
+
+    window.addEventListener('resize', function() {
+        if (tempChart) tempChart.resize();
+        if (humChart) humChart.resize();
+        if (lightChart) lightChart.resize();
+        if (rdChart) rdChart.resize();
+    });
+</script>
+</body>
+</html>

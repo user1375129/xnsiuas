@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.bigdo.mapper.CollDataMapper">
+
+
+<!--     插入数据 -->
+    <insert id="insertCollData">
+        insert into alldata (temp, hum, light, ip, time,status)
+        values (#{temp}, #{hum}, #{light}, #{ip}, #{time},#{status});
+    </insert>
+
+    <!-- 查询所有 -->
+    <select id="selectAllCollData" resultType="com.bigdo.domain.CollData">
+        select *
+        from alldata
+        order by id desc;
+    </select>
+
+    <update id="updateCollDateById">
+        update alldata
+        set temp = #{temp}, hum = #{hum}, light = #{light}
+        where id = #{id};
+    </update>
+
+    <delete id="deleteById">
+        delete
+        from alldata
+        where id = #{id};
+    </delete>
+
+</mapper>

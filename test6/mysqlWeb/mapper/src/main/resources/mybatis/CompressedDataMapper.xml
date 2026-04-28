@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bigdo.mapper.CompressedDataMapper">
+
+    <!-- 根据原始ID查询滤波数据（最新的） -->
+    <select id="selectByOriginalId" resultType="com.bigdo.domain.CompressedData">
+        SELECT * FROM datacoll
+        WHERE original_id = #{originalId} AND data_type = 'filtered'
+        ORDER BY id DESC LIMIT 1
+    </select>
+
+    <!-- 根据原始ID列表批量查询滤波数据 -->
+    <select id="selectByOriginalIds" resultType="com.bigdo.domain.CompressedData">
+        SELECT * FROM datacoll
+        WHERE original_id IN
+        <foreach collection="originalIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        AND data_type = 'filtered'
+        ORDER BY original_id ASC, id DESC
+    </select>
+
+</mapper>

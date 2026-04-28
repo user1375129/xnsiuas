@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>数据可视化</title>
+    <script type="text/javascript" th:src="@{/js/echarts.min.js}"></script>
+    <script type="text/javascript" th:src="@{/js/jquery.min.js}"></script>
+</head>
+<body>
+<h1 style="text-align: center;font-size: 70px;color: #8fbbf6;font-family: Arial, sans-serif">图表展示</h1>
+<h2 style="text-align: center;margin-top: 20px;color: #98d5ef">
+    陈湘  202340700111
+</h2>
+<h3 style="text-align: center;font-size: 20px">=>
+    <a href="/" type="info" style="color: #fae09e;">
+        点我返回动态列表展示
+    </a>
+</h3>
+
+<div id="temp" style="display:inline-block;width: 45%;height:400px;"></div>
+<div id="hum" style="display:inline-block;width: 45%;height:400px;margin-left: 50px"></div>
+<div id="light" style="display:inline-block;width: 45%;height:400px;margin-top: 30px;"></div>
+<div id="rd" style="display:inline-block;width: 45%;height:400px;margin-top: 30px;"></div>
+
+<script>
+    // 初始化3个不同类型的图表
+    var tempChart = echarts.init(document.getElementById('temp'));      // 温度折线图
+    var humChart = echarts.init(document.getElementById('hum'));        // 湿度柱状图
+    var lightChart = echarts.init(document.getElementById('light'));    // 光照面积图
+    var rdChart = echarts.init(document.getElementById('rd'));          // 雷达面积图
+
+    function draw() {
+        $.ajax({
+            url: '/selectAll',
+            type: 'get',
+            dataType: 'json',
+            success: function (data) {
+                var tempData = [];
+                var humData = [];
+                var lightData = [];
+                var rdData = [];
+                var timeData = [];
+
+                // 显示最近30条数据
+                var dataLength = Math.min(data.length, 30);
+                for (let i = dataLength - 1; i >= 0; i--) {
+                    tempData.push(parseFloat(data[i].temp) || 0);
+                    humData.push(parseFloat(data[i].hum) || 0);
+                    lightData.push(parseFloat(data[i].light) || 0);
+                    rdData.push(parseFloat(data[i].rd) || 0);
+
+                    // 处理时间显示 - 只显示时:分
+                    if (data[i].time) {
+                        var timeStr = data[i].time.split(' ')[1];
+                        timeData.push(timeStr.substring(0, 5)); // 只取 HH:MM
+                    } else {
+                        timeData.push((dataLength - i).toString());
+                    }
+                }
+
+                // ========== 图1: 温度折线图 ==========
+                var tempOption = {
+                    title: {
+                        text: '温度变化趋势',
+                        left: 'center',
+                        textStyle: { fontSize: 16, fontWeight: 'bold', color: '#ff6666' }
+                    },
+                    tooltip: {
+                        trigger: 'axis',
+                        formatter: function(params) {
+                            return params[0].name + '<br/>温度: ' + params[0].value + ' ℃';
+                        }
+                    },
+                    xAxis: {
+                        type: 'category',
+                        data: timeData, name: '时间',
+                        axisLabel: { rotate: 45 }
+                    },
+                    yAxis: {
+                        type: 'value',
+                        name: '温度 (℃)',
+                        min: 0,
+                        max: 50
+                    },
+                    series: [{
+                        name: '温度',
+                        type: 'line',
+                        data: tempData,
+                        smooth: true,
+                        lineStyle: { width: 3, color: '#ff6666' },
+                        symbol: 'circle',
+                        symbolSize: 6,
+                        label: { show: false },  // 不显示数据标签
+                        areaStyle: { opacity: 0.2, color: '#ff6666' }
+                    }],
+                    grid: { containLabel: true, bottom: 20, top: 50 }
+                };
+                tempChart.setOption(tempOption, true);
+
+                // ========== 图2: 湿度柱状图 ==========
+                var humOption = {
+                    title: {
+                        text: '湿度变化趋势',
+                        left: 'center',
+                        textStyle: { fontSize: 16, fontWeight: 'bold', color: '#66ccff' }
+                    },
+                    tooltip: {
+                        trigger: 'axis',
+                        formatter: function(params) {
+                            return params[0].name + '<br/>湿度: ' + params[0].value + ' %';
+                        }
+                    },
+                    xAxis: {
+                        type: 'category',
+                        data: timeData, name: '时间',
+                        axisLabel: { rotate: 45 }
+                    },
+                    yAxis: {
+                        type: 'value',
+                        name: '湿度 (%)',
+                        min: 0,
+                        max: 100
+                    },
+                    series: [{
+                        name: '湿度',
+                        type: 'bar',
+                        data: humData,
+                        barWidth: '60%',
+                        itemStyle: {
+                            borderRadius: [5, 5, 0, 0],
+                            color: {
+                                type: 'linear',
+                                x: 0, y: 0, x2: 0, y2: 1,
+                                colorStops: [
+                                    { offset: 0, color: '#66ccff' },
+                                    { offset: 1, color: '#3399cc' }
+                                ]
+                            }
+                        },
+                        label: { show: false }  // 不显示数据标签
+                    }],
+                    grid: { containLabel: true, bottom: 20, top: 50 }
+                };
+                humChart.setOption(humOption, true);
+
+                // ========== 图3: 光照面积图 ==========
+                var lightOption = {
+                    title: {
+                        text: '光照强度变化趋势',
+                        left: 'center',
+                        textStyle: { fontSize: 16, fontWeight: 'bold', color: '#ffaa33' }
+                    },
+                    tooltip: {
+                        trigger: 'axis',
+                        formatter: function(params) {
+                            return params[0].name + '<br/>光照强度: ' + params[0].value + ' lux';
+                        }
+                    },
+                    xAxis: {
+                        type: 'category',
+                        data: timeData, name: '时间',
+                        axisLabel: { rotate: 45 }
+                    },
+                    yAxis: {
+                        type: 'value',
+                        name: '光照强度 (lux)',
+                        min: 0,
+                        max: 1200
+                    },
+                    series: [{
+                        name: '光照强度',
+                        type: 'line',
+                        data: lightData,
+                        smooth: false,
+                        symbol: 'rect',
+                        symbolSize: 6,
+                        itemStyle: {
+                            color: '#ffffff',        // 点内部颜色：白色
+                            borderColor: '#23aa00',  // 点边框颜色：红色
+                            borderWidth: 2           // 边框粗细
+                        },
+                        lineStyle: { width: 2, color: '#ffaa33' },
+                        areaStyle: { opacity: 0 },
+                        label: { show: false }  // 不显示数据标签
+                    }],
+                    grid: { containLabel: true, bottom: 20, top: 50 }
+                };
+                lightChart.setOption(lightOption, true);
+
+                //雷达
+                // ========== 图3: 光照面积图 ==========
+                var rdOption = {
+                    title: {
+                        text: '雷达变化趋势',
+                        left: 'center',
+                        textStyle: { fontSize: 16, fontWeight: 'bold', color: '#3f0a23' }
+                    },
+                    tooltip: {
+                        trigger: 'axis',
+                        formatter: function(params) {
+                            return params[0].name + '<br/>雷达: ' + params[0].value + ' lux';
+                        }
+                    },
+                    xAxis: {
+                        type: 'category',
+                        data: timeData, name: '时间',
+                        axisLabel: { rotate: 45 }
+                    },
+                    yAxis: {
+                        type: 'value',
+                        name: '雷达 (cm)',
+                        min: 0,
+                        max: 200
+                    },
+                    series: [{
+                        name: '雷达',
+                        type: 'scatter',
+                        data: rdData,
+                        smooth: true,
+                        symbol: 'diamond',
+                        symbolSize: 6,
+                        lineStyle: { width: 3, color: '#ffaa33' },
+                        areaStyle: {
+                            color: {
+                                type: 'linear',
+                                x: 0, y: 0, x2: 0, y2: 1,
+                                colorStops: [
+                                    { offset: 0, color: 'rgba(255,170,51,0.6)' },
+                                    { offset: 1, color: 'rgba(255,170,51,0.1)' }
+                                ]
+                            }
+                        },
+                        label: { show: false }  // 不显示数据标签
+                    }],
+                    grid: { containLabel: true, bottom: 20, top: 50 }
+                };
+                rdChart.setOption(rdOption, true);
+            }
+        });
+    }
+
+    // 初始加载
+    draw();
+    // 每2秒刷新一次
+    setInterval(draw, 2000);
+</script>
+</body>
+</html>
